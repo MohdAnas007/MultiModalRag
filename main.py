@@ -8,11 +8,11 @@ from utils.summarize import summarize_data
 from utils.store_in_vector import store_in_vector 
 import uvicorn
 import os
+import base64
 from generateAiResponse import getAiResponse
 from botocore.config import Config
 from query import handleQuery
 load_dotenv()
-
 s3=boto3.client(
     "s3",
     region_name=os.getenv("AWS_REGION"),
@@ -32,15 +32,12 @@ app=FastAPI()
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[
-        "*"
+        "http://localhost:5173",
+        "https://ragfrontend-1.onrender.com"
     ],
-    allow_credentials=True,
-    allow_methods=[
-        "*"
-    ],
-    allow_headers=[
-        "*"
-    ]
+     allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
 )
 
 class UploadFile(BaseModel):
@@ -135,13 +132,40 @@ async def process(request:ProcessFile):
 
 @app.post("/query")
 async def query(req:Query):
+
+    os.makedirs("./images", exist_ok=True)
+
     query=req.query
     result=handleQuery(query)
+    
     context=result["Context"]
-    Airesponse=getAiResponse(context,query)
-    print(Airesponse)
+    image=result["Images"]
+    if len(image)>0:
+        print("image found in the chunks ")
+
+
+
+    for idx, img in enumerate(image):
+        image_bytes=base64.b64decode(img)
+        with open(f"./images/image_{idx}.png","wb")as f:
+            f.write(image_bytes)
+
+
+
+    Airesponse=getAiResponse(context,query,image)
+
+
+    if image:
+        return {
+            "response":Airesponse,
+            "image":image
+        }
+
+    
     return {
-        "response":Airesponse
+
+        "response":Airesponse,
+        "image":None
     }
 
 if __name__=="__main__":
