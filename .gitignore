@@ -24,3 +24,6 @@ chroma_db_storage/
 
 # Testing
 .pytest_cache/
+
+token.json
+credentials.json
