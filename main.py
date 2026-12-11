@@ -8,7 +8,7 @@ from utils.summarize import summarize_data
 from utils.store_in_vector import store_in_vector 
 import uvicorn
 import os
-import base64
+from agent import getToolAiresponse
 from generateAiResponse import getAiResponse
 from botocore.config import Config
 from query import handleQuery
@@ -133,38 +133,17 @@ async def process(request:ProcessFile):
 @app.post("/query")
 async def query(req:Query):
 
-    os.makedirs("./images", exist_ok=True)
 
+    
     query=req.query
-    result=handleQuery(query)
-    
-    context=result["Context"]
-    image=result["Images"]
-    if len(image)>0:
-        print("image found in the chunks ")
 
 
-
-    for idx, img in enumerate(image):
-        image_bytes=base64.b64decode(img)
-        with open(f"./images/image_{idx}.png","wb")as f:
-            f.write(image_bytes)
+    result =getToolAiresponse(query)
 
 
-
-    Airesponse=getAiResponse(context,query,image)
-
-
-    if image:
-        return {
-            "response":Airesponse,
-            "image":image
-        }
-
-    
     return {
 
-        "response":Airesponse,
+        "response":result,
         "image":None
     }
 
