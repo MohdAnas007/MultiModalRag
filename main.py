@@ -1,17 +1,21 @@
 import boto3
+from datetime import datetime
 from dotenv import load_dotenv
 from utils.partition import process_partition
-from fastapi import FastAPI
+from fastapi import FastAPI,Depends
 from pydantic import BaseModel
+from db.classes import TaskRequest,UploadFile,ProcessFile,Query,UserCreate
 from fastapi.middleware.cors import CORSMiddleware
 from utils.summarize import summarize_data
 from utils.store_in_vector import store_in_vector 
 import uvicorn
 import os
+from db.models import User,ScheduledTask
+from sqlalchemy.orm import Session
+from db.database import Base,get_db
 from agent import getToolAiresponse
-from generateAiResponse import getAiResponse
 from botocore.config import Config
-from query import handleQuery
+from db.database import engine
 load_dotenv()
 s3=boto3.client(
     "s3",
@@ -29,6 +33,9 @@ mybucket=os.getenv("S3_BUCKET_NAME")
 
 app=FastAPI()
 
+
+Base.metadata.create_all(bind=engine)
+
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[
@@ -40,16 +47,8 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-class UploadFile(BaseModel):
-    filename:str
-    filetype:str
-
-class ProcessFile(BaseModel):
-    key:str
 
 
-class Query(BaseModel):
-    query:str
 @app.get("/")
 def root():
     return {
@@ -146,6 +145,63 @@ async def query(req:Query):
         "response":result,
         "image":None
     }
+
+
+
+
+@app.post("/create_user")
+def create_user(data:UserCreate,db:Session=Depends(get_db)):
+
+    user=User(
+        name=data.name,
+        email=data.email
+    )
+    db.add(user)
+    db.commit()
+
+    db.refresh(user)
+
+
+    return {
+        "id":user.id,
+        "name":user.name,
+        "email":user.email
+
+    }
+
+
+
+
+
+
+@app.post("/schedule")
+def create_task(data:TaskRequest,db:Session=Depends(get_db)):
+
+
+    task=ScheduledTask(
+        task_name=data.task_name,
+        run_at=data.run_at,
+        status="pending",
+        email=data.email,
+        task_description=data.task_description
+
+    )
+
+
+    db.add(task)
+    db.commit()
+    db.refresh(task)
+
+    db.close()
+
+    return {
+        "message": "Task scheduled successfully",
+        "task_id": task.id
+    }
+
+
+
+
 
 if __name__=="__main__":
      uvicorn.run("main:app", host="0.0.0.0", port=3000, reload=True,reload_dirs=["."],
