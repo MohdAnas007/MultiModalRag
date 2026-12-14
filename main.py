@@ -137,7 +137,10 @@ async def query(req:Query):
     query=req.query
 
 
+
+
     result =getToolAiresponse(query)
+
 
 
     return {
@@ -149,55 +152,26 @@ async def query(req:Query):
 
 
 
-@app.post("/create_user")
-def create_user(data:UserCreate,db:Session=Depends(get_db)):
+# @app.post("/create_user")
+# def create_user(data:UserCreate,db:Session=Depends(get_db)):
 
-    user=User(
-        name=data.name,
-        email=data.email
-    )
-    db.add(user)
-    db.commit()
+#     user=User(
+#         name=data.name,
+#         email=data.email
+#     )
+#     db.add(user)
+#     db.commit()
 
-    db.refresh(user)
-
-
-    return {
-        "id":user.id,
-        "name":user.name,
-        "email":user.email
-
-    }
+#     db.refresh(user)
 
 
+#     return {
+#         "id":user.id,
+#         "name":user.name,
+#         "email":user.email
 
+#     }
 
-
-
-@app.post("/schedule")
-def create_task(data:TaskRequest,db:Session=Depends(get_db)):
-
-
-    task=ScheduledTask(
-        task_name=data.task_name,
-        run_at=data.run_at,
-        status="pending",
-        email=data.email,
-        task_description=data.task_description
-
-    )
-
-
-    db.add(task)
-    db.commit()
-    db.refresh(task)
-
-    db.close()
-
-    return {
-        "message": "Task scheduled successfully",
-        "task_id": task.id
-    }
 
 
 

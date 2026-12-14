@@ -1,10 +1,20 @@
 from datetime import datetime
 import requests
 import os 
+from tavily import TavilyClient
+from db.classes import TaskRequest
 from query import handleQuery
 import base64
+from sqlalchemy.orm import Session, QueryEvents
+from db.database import SessionLocal
+from db.models import ScheduledTask
 from emailservice import send_email
 from generateAiResponse import getAiResponse
+tavily_client=TavilyClient(
+    api_key=os.getenv("TAVILY_API_KEY")
+
+)
+
 def get_current_time():
 
     return datetime.now().strftime("%Y-%m-%d %H:%M:%S")
@@ -71,3 +81,62 @@ def get_rag_response(query:str):
         "response":Airesponse,
         "image":None
     }
+
+
+
+
+
+def create_task(task_name,run_at,email,task_description):
+    db=SessionLocal()
+
+    try:
+
+
+        task=ScheduledTask(
+            task_name=task_name,
+            run_at=run_at,
+            status="pending",
+            email=email,
+            task_description=task_description
+
+        )
+
+
+        db.add(task)
+        db.commit()
+        db.refresh(task)
+
+        db.close()
+
+        return {
+            "message": "Task scheduled successfully",
+            "task_id": task.id
+        }
+    except Exception as e:
+
+        db.rollback()
+        raise e
+    finally:
+        db.close()
+
+
+
+
+def web_search(query):
+    response=tavily_client.search(
+        query=query,
+        max_results=1
+    )
+
+    context=""
+    for item in response["results"]:
+        context+=item["content"]+"\n\n"
+
+
+
+    return context
+
+        
+
+
+
