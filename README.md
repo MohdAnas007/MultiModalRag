@@ -1,19 +1,20 @@
 # Multimodal RAG & AI Agent Backend
 
-A FastAPI-based backend combining **Multimodal Retrieval-Augmented Generation (RAG)**, a **tool-calling AI agent**, **Gmail email automation**, and a **PostgreSQL-backed task scheduler**.
+A FastAPI-based backend combining **Multimodal Retrieval-Augmented Generation (RAG)**, a **multi-step tool-calling AI agent**, **Tavily web search**, **Gmail email automation**, and a **PostgreSQL-backed task scheduler**.
 
 ## Features
 
 - **Presigned S3 Uploads**: Generates AWS S3 presigned `PUT` URLs for client-side PDF uploads.
 - **High-Resolution PDF Partitioning**: Parses PDFs via the Unstructured API (`hi_res` strategy) to extract text, tables (`infer_table_structure=True`), and image blocks (`Image`, `Table`).
 - **Async Summarization & Vector Indexing**: Summarizes extracted elements using an LLM via OpenRouter, embeds them with `OpenAIEmbeddings`, and stores them in ChromaDB (including `image_base64` metadata).
-- **Tool-Calling AI Agent**: Routes `/query` requests through an LLM agent ([agent.py](file:///Users/anaszhcet2024/Desktop/MultimodalRag/agent.py)) equipped with tools ([tools.py](file:///Users/anaszhcet2024/Desktop/MultimodalRag/tools.py)):
+- **Multi-Step Tool-Calling AI Agent**: Routes `/query` requests through an iterative LLM agent ([agent.py](file:///Users/anaszhcet2024/Desktop/MultimodalRag/agent.py), up to `MAX_RETRIES = 5` tool-call rounds) equipped with 6 tools ([tools.py](file:///Users/anaszhcet2024/Desktop/MultimodalRag/tools.py)):
   - `get_rag_response` — Retrieves relevant text chunks and images from ChromaDB and generates a multimodal answer.
+  - `web_search` — Searches the web for current information using Tavily (`TavilyClient`).
   - `get_current_time` — Returns the current date and time.
   - `get_current_weather` — Fetches current weather for a city via `wttr.in`.
   - `get_send_email` — Sends formatted HTML and plain-text emails through the Gmail API.
-- **User & Task Scheduling**: Stores users and scheduled email tasks in PostgreSQL via SQLAlchemy.
-- **Background Scheduler**: [schedular.py](file:///Users/anaszhcet2024/Desktop/MultimodalRag/schedular.py) polls PostgreSQL every second, claims pending due tasks (`pending` → `running`), sends emails via Gmail, and updates status to `completed` or `failed`.
+  - `create_task` — Schedules future email tasks in PostgreSQL (`ScheduledTask`) for background execution.
+- **Background Task Scheduler**: [schedular.py](file:///Users/anaszhcet2024/Desktop/MultimodalRag/schedular.py) polls PostgreSQL every second, claims due `pending` tasks (`pending` → `running`), sends emails via Gmail, and updates status to `completed` or `failed`.
 - **Docker Compose Support**: Runs PostgreSQL, the FastAPI API server, and the scheduler worker together.
 
 ## Tech Stack
@@ -22,6 +23,7 @@ A FastAPI-based backend combining **Multimodal Retrieval-Augmented Generation (R
 - **Cloud Storage**: AWS S3 (`boto3`)
 - **Document Parsing**: Unstructured (`langchain-unstructured`)
 - **LLM, Agent & Embeddings**: LangChain (`langchain-openai`, `langchain-core`), OpenRouter API
+- **Web Search**: Tavily (`tavily-python`)
 - **Vector Store**: ChromaDB (persistent local storage at `./chroma_db_storage`)
 - **Database**: PostgreSQL 16, SQLAlchemy
 - **Email & Auth**: Gmail API (`google-api-python-client`, `google-auth-oauthlib`)
@@ -32,9 +34,9 @@ A FastAPI-based backend combining **Multimodal Retrieval-Augmented Generation (R
 
 ```text
 .
-├── main.py                  # FastAPI app and endpoints (/, /upload, /process, /query, /create_user, /schedule)
-├── agent.py                 # Tool-calling AI agent (getToolAiresponse)
-├── tools.py                 # Agent tools (RAG, time, weather, send email)
+├── main.py                  # FastAPI app and endpoints (/, /upload, /process, /query)
+├── agent.py                 # Multi-step tool-calling AI agent (getToolAiresponse)
+├── tools.py                 # Agent tools (RAG, web search, time, weather, email, schedule task)
 ├── query.py                 # Query embedding and ChromaDB similarity search (handleQuery)
 ├── generateAiResponse.py    # Multimodal LLM response generation (getAiResponse)
 ├── emailservice.py          # Gmail API OAuth2 authentication and email sending
@@ -61,7 +63,7 @@ A FastAPI-based backend combining **Multimodal Retrieval-Augmented Generation (R
 
 ## Setup
 
-### 1. Clone and configure environment variables
+### 1. Configure environment variables
 
 Copy [.env.example](file:///Users/anaszhcet2024/Desktop/MultimodalRag/.env.example) to `.env` and fill in your credentials:
 
@@ -69,9 +71,10 @@ Copy [.env.example](file:///Users/anaszhcet2024/Desktop/MultimodalRag/.env.examp
 cp .env.example .env
 ```
 
-Required variables:
+Environment variables:
 - **Unstructured API**: `UNSTRUCTURED_API_KEY`
 - **OpenRouter / LLM & Embeddings**: `OPENROUTER_API_KEY`, `BASE_URL`, `MODEL`, `EMBEDDING_MODEL` (optional: `LOCAL_URL`, `HF_TOKEN`)
+- **Tavily Web Search**: `TAVILY_API_KEY`
 - **AWS S3**: `AWS_REGION`, `S3_BUCKET_NAME`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`
 - **PostgreSQL**: `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`, `POSTGRES_HOST`, `POSTGRES_PORT`, `DATABASE_URL`
 
@@ -162,7 +165,7 @@ Downloads the PDF from S3 by `key`, partitions it via Unstructured (saving `part
 ```
 
 ### `POST /query`
-Sends the user query to the tool-calling AI agent (`getToolAiresponse`), which can invoke RAG retrieval, current time, weather, or email sending tools.
+Sends the user query to the multi-step tool-calling AI agent (`getToolAiresponse`), which can invoke RAG retrieval, Tavily web search, current time, weather, email sending, or task scheduling (`create_task`).
 
 **Request Body:**
 ```json
@@ -176,48 +179,5 @@ Sends the user query to the tool-calling AI agent (`getToolAiresponse`), which c
 {
   "response": "...",
   "image": null
-}
-```
-
-> When `get_rag_response` is selected, `response` contains the returned dict (`{"response": "...", "image": [...]}` or `{"response": "...", "image": null}`).
-
-### `POST /create_user`
-Creates a user record in PostgreSQL.
-
-**Request Body:**
-```json
-{
-  "name": "Alice",
-  "email": "alice@example.com"
-}
-```
-
-**Response:**
-```json
-{
-  "id": 1,
-  "name": "Alice",
-  "email": "alice@example.com"
-}
-```
-
-### `POST /schedule`
-Schedules a task in PostgreSQL for the background worker (`schedular.py`) to send an email when `run_at` is reached.
-
-**Request Body:**
-```json
-{
-  "task_name": "Project Update",
-  "run_at": "2026-12-14T10:00:00Z",
-  "email": "alice@example.com",
-  "task_description": "Reminder to review the RAG pipeline."
-}
-```
-
-**Response:**
-```json
-{
-  "message": "Task scheduled successfully",
-  "task_id": 1
 }
 ```

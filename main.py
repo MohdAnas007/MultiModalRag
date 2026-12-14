@@ -1,18 +1,14 @@
 import boto3
-from datetime import datetime
 from dotenv import load_dotenv
 from utils.partition import process_partition
-from fastapi import FastAPI,Depends
-from pydantic import BaseModel
-from db.classes import TaskRequest,UploadFile,ProcessFile,Query,UserCreate
+from fastapi import FastAPI
+from db.classes import UploadFile,ProcessFile,Query
 from fastapi.middleware.cors import CORSMiddleware
 from utils.summarize import summarize_data
 from utils.store_in_vector import store_in_vector 
 import uvicorn
 import os
-from db.models import User,ScheduledTask
-from sqlalchemy.orm import Session
-from db.database import Base,get_db
+from db.database import Base
 from agent import getToolAiresponse
 from botocore.config import Config
 from db.database import engine
